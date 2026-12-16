@@ -26,6 +26,7 @@ export const education: Education[] = [
     url: 'https://www.cs.cmu.edu/',
     degree: 'Master of Science (Thesis Track)',
     major: 'Computer Science (ML/AI)',
+    detail: 'GPA 4.22 / 4.3',
     dates: 'Aug 2026 – Dec 2027',
     logo: cmu,
     logoDark: cmuDark,
