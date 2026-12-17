@@ -4,7 +4,7 @@ tagline: Thirty interactive labs for applied math and machine learning, running 
 summary: "Thirty interactive applied-math and ML labs (stochastic differential equations, Fokker–Planck PDEs, SMO-trained SVMs, active-set quadratic programming)."
 date: '2026'
 group: featured
-order: 4
+order: 5
 tech: []
 github: https://github.com/LambdaAK/dX
 demo: https://dxlab.netlify.app/

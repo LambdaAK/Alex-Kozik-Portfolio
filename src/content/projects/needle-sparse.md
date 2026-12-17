@@ -3,8 +3,8 @@ title: Needle-Sparse
 tagline: Sparse tensors for a deep learning framework, from CUDA kernels and autograd up to a planner that picks each layer's storage format.
 summary: "Sparse tensors for a deep learning framework: CUDA kernels, autograd, a planner that picks each layer's storage format, and sparse attention that trains in 3.2× less GPU memory than dense."
 date: '2026'
-group: ml
-order: 2
+group: featured
+order: 4
 role: CMU 10-714 Deep Learning Systems final project · Team of 3 · I built the format planner, the editor extension, sparse autograd, the 2:4, COO and ELL formats, pruning, most of the CUDA kernels and most of the experiments
 tech: []
 media: ../../assets/media/needle-sparse-flock.png
