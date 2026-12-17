@@ -4,6 +4,7 @@ import { getCollection, render } from 'astro:content';
 import Page from '../../layouts/Page.astro';
 import SnakeSelfPlayPage from '../../components/SnakeSelfPlayPage.astro';
 import ForgePlayground from '../../components/ForgePlayground.astro';
+import PuzzleDemo from '../../components/PuzzleDemo.astro';
 import { profile } from '../../data/profile';
 import { demos } from '../../data/demos';
 
@@ -61,6 +62,7 @@ const hasBody = (project.body ?? '').trim().length > 0;
     demos[project.id] && (
       <div id="demo" class="mt-10 scroll-mt-8">
         {project.id === 'forge' && <ForgePlayground />}
+        {project.id === 'one-value-function' && <PuzzleDemo />}
       </div>
     )
   }

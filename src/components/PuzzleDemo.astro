@@ -1,0 +1,318 @@
+---
+// One Value Function demo: 16-piece permutation puzzles from the held-out "fresh" test set,
+// with the released model's own beam-search solutions (width 512) replayed move by move.
+// The solutions and value estimates were recorded offline from weights/fourier_hl_gauss_lipschitz.pt
+// in github.com/LambdaAK/OneValueFunction; no model runs in the browser.
+---
+
+<section class="puzzle-demo rounded-xl border border-line bg-bg-elev p-4 sm:p-5" aria-label="Permutation puzzle demo" data-puzzle-demo>
+  <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1" role="tablist" aria-label="Puzzles" data-tabs></div>
+
+  <div class="mt-4 grid gap-5 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
+    <div>
+      <div class="board relative mx-auto aspect-square w-full max-w-[15rem] sm:mx-0" data-board aria-live="off"></div>
+      <p class="t-meta mt-2 text-center sm:max-w-[15rem]" data-home></p>
+    </div>
+
+    <div class="flex min-w-0 flex-col">
+      <p class="t-meta">moves <span class="text-fg-faint">· click to play one yourself</span></p>
+      <div class="mt-1.5 flex flex-wrap gap-2" data-moves></div>
+
+      <div class="mt-4 flex flex-wrap items-center gap-2">
+        <button type="button" data-solve class="rounded-full bg-fg px-4 py-1 text-[13px] font-medium text-bg hover:opacity-85 disabled:opacity-40" data-umami-event="puzzle-solve">
+          ▶ Watch the model solve it
+        </button>
+        <button type="button" data-scramble class="rounded-full px-3 py-1 text-[13px] text-fg-muted ring-1 ring-line hover:text-fg">New scramble</button>
+      </div>
+
+      <div class="mt-4">
+        <p class="t-meta" data-readout>&nbsp;</p>
+        <svg class="mt-1 h-24 w-full overflow-visible" viewBox="0 0 300 96" preserveAspectRatio="none" data-chart aria-hidden="true"></svg>
+        <p class="t-meta mt-1 flex flex-wrap gap-x-4">
+          <span><span class="legend-dot bg-accent"></span>model's estimate of moves left</span>
+          <span><span class="legend-dash"></span>moves left in this solution</span>
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <p class="t-meta mt-4">
+    Puzzles from the 400-puzzle test set, made after the model was final. Each move rearranges all 16 pieces at once; solved means
+    every piece is home, so the colors form a smooth gradient. The solutions are the model's own beam-search runs (width 512), recorded
+    and replayed here. Only solved runs are shown; across the whole test set the model solves 82.5% of starts.
+  </p>
+</section>
+
+<style is:global>
+  .puzzle-demo .board .tile {
+    position: absolute;
+    width: 25%;
+    height: 25%;
+    padding: 3px;
+    transition: transform 420ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .puzzle-demo .board .tile > span {
+    display: flex;
+    height: 100%;
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    font: 500 13px/1 var(--font-mono);
+    color: #2b2a26;
+    box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.08);
+    transition: box-shadow 150ms, opacity 150ms;
+  }
+  .puzzle-demo .board .tile.home > span {
+    box-shadow:
+      inset 0 -2px 0 rgb(0 0 0 / 0.08),
+      0 0 0 2px var(--color-bg-elev),
+      0 0 0 3.5px var(--color-fg);
+  }
+  .puzzle-demo .board.previewing .tile:not(.moving) > span {
+    opacity: 0.35;
+  }
+  .puzzle-demo .move-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 9px;
+    padding: 4px 8px 4px 5px;
+    font: 500 12.5px/1 var(--font-mono);
+    color: var(--color-fg);
+    box-shadow: inset 0 0 0 1px var(--color-line);
+    transition: box-shadow 150ms, background 150ms;
+  }
+  .puzzle-demo .move-btn:hover, .puzzle-demo .move-btn.active {
+    background: var(--color-bg);
+    box-shadow: inset 0 0 0 1px var(--color-fg-faint);
+  }
+  .puzzle-demo .move-btn.active {
+    box-shadow: inset 0 0 0 1.5px var(--color-accent);
+  }
+  .puzzle-demo .move-btn .glyph {
+    display: grid;
+    grid-template-columns: repeat(4, 5px);
+    gap: 1px;
+  }
+  .puzzle-demo .move-btn .glyph i {
+    width: 5px;
+    height: 5px;
+    border-radius: 1px;
+    background: var(--color-line);
+  }
+  .puzzle-demo .move-btn .glyph i.on {
+    background: var(--color-accent);
+  }
+  .puzzle-demo .legend-dot, .puzzle-demo .legend-dash {
+    display: inline-block;
+    vertical-align: middle;
+    margin-right: 6px;
+  }
+  .puzzle-demo .legend-dot {
+    width: 12px;
+    height: 3px;
+    border-radius: 2px;
+  }
+  .puzzle-demo .legend-dash {
+    width: 12px;
+    border-top: 1.5px dashed var(--color-fg-faint);
+  }
+  @media (prefers-reduced-motion: reduce) {
+  .puzzle-demo .board .tile {
+      transition: none;
+    }
+  }
+</style>
+
+<script>
+  import data from '../data/one-value-function/solutions.json';
+
+  type Start = { start: number[]; path: number[]; values: number[] };
+  type Puzzle = { set: number; original: number; moves: number[][]; starts: Start[] };
+  const puzzles = data.puzzles as Puzzle[];
+  const N = 16;
+
+  // Piece k's color depends only on its home square, so the solved board is a smooth gradient.
+  const color = (k: number) => {
+    const r = Math.floor(k / 4), c = k % 4;
+    const t = (r * 4 + c) / 15;
+    return `oklch(${0.86 - 0.1 * (r / 3)} ${0.09 + 0.03 * (c / 3)} ${190 - 165 * t})`;
+  };
+  // A move g sends the piece at position g[p] to position p (next_state = state[g]).
+  const apply = (s: number[], g: number[]) => g.map((i) => s[i]);
+  // Original moves are a, b, c…; each added inverse is named after the move it undoes.
+  const labelOf = (i: number, p: Puzzle) => {
+    const names = 'abcdefghij';
+    if (i < p.original) return names[i];
+    const g = p.moves[i];
+    const j = p.moves.slice(0, p.original).findIndex((h) => h.every((src, pos) => g[src] === pos));
+    return names[j] + '⁻¹';
+  };
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-puzzle-demo]')) {
+    const board = root.querySelector<HTMLElement>('[data-board]')!;
+    const tabs = root.querySelector<HTMLElement>('[data-tabs]')!;
+    const movesEl = root.querySelector<HTMLElement>('[data-moves]')!;
+    const solveBtn = root.querySelector<HTMLButtonElement>('[data-solve]')!;
+    const scrambleBtn = root.querySelector<HTMLButtonElement>('[data-scramble]')!;
+    const readout = root.querySelector<HTMLElement>('[data-readout]')!;
+    const homeEl = root.querySelector<HTMLElement>('[data-home]')!;
+    const chart = root.querySelector<SVGSVGElement>('[data-chart]')!;
+
+    const tiles: HTMLElement[] = [];
+    for (let k = 0; k < N; k++) {
+      const t = document.createElement('div');
+      t.className = 'tile';
+      const face = document.createElement('span');
+      face.style.background = color(k);
+      face.textContent = String(k + 1);
+      t.append(face);
+      board.append(t);
+      tiles.push(t);
+    }
+
+    let pi = 0, si = 0, state: number[] = [], step = 0, playing = 0, manual = false;
+    const puzzle = () => puzzles[pi];
+    const run = () => puzzle().starts[si];
+
+    function render(previewMove?: number[]) {
+      state.forEach((piece, pos) => {
+        const t = tiles[piece];
+        t.style.transform = `translate(${(pos % 4) * 100}%, ${Math.floor(pos / 4) * 100}%)`;
+        t.classList.toggle('home', piece === pos);
+        t.classList.toggle('moving', !!previewMove && previewMove[pos] !== pos);
+      });
+      board.classList.toggle('previewing', !!previewMove);
+      const home = state.filter((p, i) => p === i).length;
+      homeEl.textContent = home === N ? 'solved' : `${home} of 16 pieces home`;
+    }
+
+    function drawChart() {
+      const r = run(), L = r.path.length;
+      const ymax = Math.max(L, ...r.values) * 1.08;
+      const x = (i: number) => (i / L) * 300, y = (v: number) => 96 - (v / ymax) * 96;
+      const shown = manual ? 0 : step;
+      const pts = r.values.slice(0, shown + 1).map((v, i) => `${x(i)},${y(v)}`).join(' ');
+      chart.innerHTML = `
+        <line x1="0" y1="96" x2="300" y2="96" stroke="var(--color-line)" vector-effect="non-scaling-stroke"/>
+        <line x1="${x(0)}" y1="${y(L)}" x2="${x(L)}" y2="${y(0)}" stroke="var(--color-fg-faint)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
+        <polyline points="${pts}" fill="none" stroke="var(--color-accent)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+        ${shown > 0 || !manual ? `<circle cx="${x(shown)}" cy="${y(r.values[shown])}" r="3.5" fill="var(--color-accent)" vector-effect="non-scaling-stroke"/>` : ''}`;
+    }
+
+    function setReadout() {
+      const r = run(), L = r.path.length;
+      if (manual) {
+        readout.textContent = 'Your moves. Press the button to watch the model solve the original scramble.';
+      } else if (step === 0) {
+        readout.textContent = `Scrambled. The model estimates ${r.values[0].toFixed(1)} moves to solve; its search finds a ${L}-move solution.`;
+      } else if (step < L) {
+        readout.textContent = `Move ${step} of ${L} · model's estimate: ${r.values[step].toFixed(1)} moves left`;
+      } else {
+        readout.textContent = `Solved in ${L} moves.`;
+      }
+    }
+
+    function stop() {
+      clearTimeout(playing);
+      playing = 0;
+      solveBtn.textContent = '▶ Watch the model solve it';
+      movesEl.querySelectorAll('.move-btn').forEach((b) => b.classList.remove('active'));
+    }
+
+    function load(newPuzzle: number, newStart: number) {
+      stop();
+      pi = newPuzzle;
+      si = newStart;
+      state = [...run().start];
+      step = 0;
+      manual = false;
+      tabs.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-selected', String(i === pi)));
+      buildMoves();
+      render();
+      drawChart();
+      setReadout();
+    }
+
+    function buildMoves() {
+      const p = puzzle();
+      movesEl.replaceChildren(
+        ...p.moves.map((g, i) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'move-btn';
+          const glyph = document.createElement('span');
+          glyph.className = 'glyph';
+          glyph.setAttribute('aria-hidden', 'true');
+          g.forEach((src, pos) => {
+            const cell = document.createElement('i');
+            if (src !== pos) cell.className = 'on';
+            glyph.append(cell);
+          });
+          const moved = g.filter((src, pos) => src !== pos).length;
+          b.append(glyph, labelOf(i, p));
+          b.title = `Move ${labelOf(i, p)}: rearranges ${moved} of 16 positions`;
+          b.addEventListener('mouseenter', () => !playing && render(g));
+          b.addEventListener('mouseleave', () => !playing && render());
+          b.addEventListener('click', () => {
+            stop();
+            manual = true;
+            state = apply(state, g);
+            render(g);
+            drawChart();
+            setReadout();
+          });
+          return b;
+        }),
+      );
+    }
+
+    function tick() {
+      const r = run();
+      if (step >= r.path.length) return stop();
+      const mv = r.path[step];
+      movesEl.querySelectorAll('.move-btn').forEach((b, i) => b.classList.toggle('active', i === mv));
+      state = apply(state, puzzle().moves[mv]);
+      step++;
+      render();
+      drawChart();
+      setReadout();
+      if (step >= r.path.length) {
+        playing = window.setTimeout(stop, 500);
+        return;
+      }
+      playing = window.setTimeout(tick, reduce ? 250 : 520);
+    }
+
+    solveBtn.addEventListener('click', () => {
+      if (playing) return stop();
+      if (manual || step >= run().path.length) {
+        state = [...run().start];
+        step = 0;
+        manual = false;
+        render();
+        drawChart();
+      }
+      solveBtn.textContent = '❚❚ Pause';
+      playing = window.setTimeout(tick, 250);
+    });
+    scrambleBtn.addEventListener('click', () => load(pi, (si + 1) % puzzle().starts.length));
+
+    tabs.replaceChildren(
+      ...puzzles.map((p, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.setAttribute('role', 'tab');
+        b.className =
+          't-meta transition hover:text-fg aria-selected:text-fg aria-selected:underline aria-selected:decoration-accent aria-selected:underline-offset-4';
+        b.textContent = `Puzzle ${i + 1}`;
+        b.title = `${p.original} moves and their inverses`;
+        b.addEventListener('click', () => load(i, 0));
+        return b;
+      }),
+    );
+    load(0, 0);
+  }
+</script>

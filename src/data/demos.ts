@@ -2,4 +2,5 @@
 export const demos: Record<string, string> = {
   forge: 'run Forge',
   'snake-dqn': 'play it',
+  'one-value-function': 'watch it solve',
 };
